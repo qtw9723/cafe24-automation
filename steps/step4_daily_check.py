@@ -158,8 +158,9 @@ def compare_and_decide(today_errors, yesterday_errors):
             status = "감소"
             proceed = True
         else:  # today_errors > yesterday_errors
+            # 에러 증가는 '사실'로만 결과 메일에 전달하고 작업은 계속한다(2026-11-30, 사용자 지시)
             status = "증가"
-            proceed = False
+            proceed = True
 
         logger.log("STEP4", "COMPARE", f"비교 결과: {status}")
         logger.log("STEP4", "COMPARE", f"진행 여부: {'진행' if proceed else '중단'}")
@@ -327,16 +328,6 @@ def execute(driver, today_errors, dashboard_logs, month_errors, log_stats_sum=No
 
         # 에러 비교
         comparison = compare_and_decide(today_errors, yesterday_errors)
-
-        # 진행 여부 결정
-        if not comparison['proceed']:
-            logger.log("STEP4", "DECISION", "에러가 증가했으므로 작업을 중단합니다")
-            return {
-                'success': True,
-                'proceed': False,
-                'comparison': comparison,
-                'memo_saved': False
-            }
 
         # 오늘 항목 클릭
         if not click_today_item(driver):

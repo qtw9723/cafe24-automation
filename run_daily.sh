@@ -62,6 +62,18 @@ fi
 /usr/bin/caffeinate -ims /usr/bin/python3 "$BASE_DIR/main.py" >> "$LOG_FILE" 2>&1
 EXIT_CODE=$?
 
+# Chrome 자동화 종료 시 남는 code_sign_clone(회당 ~2GB 복제본) 정리 (2026-11-24 추가)
+# 셀레니움으로 띄운 Chrome은 이 폴더를 지우지 못해 매일 쌓인다(디스크 99% 사건).
+# 지금 실행 중인 Chrome이 쓰고 있는 폴더는 남긴다.
+CLONE_ROOT="$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)/../X/com.google.Chrome.code_sign_clone"
+if [ -d "$CLONE_ROOT" ]; then
+    IN_USE=$(lsof -n 2>/dev/null | grep -o 'code_sign_clone\.[A-Za-z0-9]*' | sort -u)
+    for d in "$CLONE_ROOT"/code_sign_clone.*; do
+        [ -e "$d" ] || continue
+        echo "$IN_USE" | grep -qx "$(basename "$d")" || rm -rf "$d"
+    done
+fi
+
 # Lock 파일 제거
 rm -f "$LOCK_FILE"
 

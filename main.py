@@ -191,24 +191,13 @@ def run_automation():
         if 'comparison' in step4_result:
             comparison = step4_result['comparison']
             results['error_comparison'] = comparison.get('status', '미확인')
-
-            # 에러가 증가한 경우 이메일 알림 발송
+            # 에러 증가는 실패가 아니라 전달할 사실 → 별도 메일 없이 결과 메일에 함께 싣는다
             if comparison.get('status') == '증가':
-                logger.log("MAIN", "ALERT", "에러가 증가했습니다. 이메일 알림을 발송합니다.")
-                email_notifier.send_error_increase_notification(
-                    comparison.get('today', 0),
-                    comparison.get('yesterday', 0)
-                )
+                results['error_increase'] = (comparison.get('yesterday', 0), comparison.get('today', 0))
+                logger.log("MAIN", "ALERT", "에러가 증가했습니다. 결과 메일에 함께 전달합니다.")
 
         results['memo_saved'] = step4_result.get('memo_saved', False)
         results['checklist_completed'] = step4_result.get('checklist_completed', False)
-
-        # 에러가 증가한 경우 여기서 종료
-        if not step4_result.get('proceed', True):
-            logger.log("MAIN", "DECISION", "에러가 증가했으므로 이후 단계를 실행하지 않습니다")
-            results['error_comparison'] = '증가 - 중단'
-            logger.save_results(results)
-            return results
 
         # 모든 단계 완료
         results['all_steps_success'] = True
@@ -219,7 +208,8 @@ def run_automation():
         summary_text = "\n".join([f"{k}: {v}" for k, v in summary.items()])
         probe_text = read_cancel_probe_summary()
         summary_text += "\n\n" + probe_text
-        email_notifier.send_success_notification(summary_text, summary=summary, probe_text=probe_text)
+        email_notifier.send_success_notification(summary_text, summary=summary, probe_text=probe_text,
+                                                 error_increase=results.get('error_increase'))
 
     except Exception as e:
         logger.log_error("MAIN", "EXECUTION", e)
@@ -278,8 +268,8 @@ def main():
         if attempt > 1:
             logger.log("MAIN", "RETRY", f"일시적 실패로 새 브라우저로 재시도합니다 ({attempt}/{max_attempts})")
         results = run_automation()
-        # 정상 완료, 또는 '에러 증가'로 인한 의도된 중단이면 재시도하지 않음
-        if results.get('all_steps_success') or results.get('error_comparison') == '증가 - 중단':
+        # 정상 완료면 재시도하지 않음
+        if results.get('all_steps_success'):
             break
 
     # 결과 출력
@@ -303,8 +293,7 @@ def main():
 
     # 종료 코드: 정상 완료 시 0, 기술적 실패 시 1
     # → run_daily.sh가 exit 1을 보고 ❌ 실패 메일을 발송한다(거짓 성공 방지).
-    # 주의: '에러 증가 - 중단'은 all_steps_success=False라 여기서 1로 종료되며,
-    #       이때 별도의 에러증가 알림 메일도 이미 발송된 상태다.
+    # 에러 증가는 실패가 아니다: 작업을 끝까지 진행하고 결과 메일에 증가 사실만 표시한다.
     sys.exit(0 if results.get('all_steps_success') else 1)
 
 
