@@ -91,12 +91,18 @@ class EmailNotifier:
             logger.log_error("EMAIL", "SEND", f"이메일 전송 실패: {e}")
             return False
 
-    def send_success_notification(self, summary_text, summary=None, probe_text=None):
-        """성공 알림 이메일 전송"""
+    def send_success_notification(self, summary_text, summary=None, probe_text=None, error_increase=None):
+        """성공 알림 이메일 전송 (error_increase=(어제, 오늘) 이면 에러 증가 사실을 함께 표시)"""
         try:
             timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
             subject = f"✅ Cafe24 자동화 완료 - {timestamp}"
+            increase_text = ""
+            if error_increase:
+                yesterday_errors, today_errors = error_increase
+                subject = f"✅ Cafe24 자동화 완료 (⚠️ 에러 +{today_errors - yesterday_errors}건) - {timestamp}"
+                increase_text = (f"\n⚠️ 에러 증가: 어제 {yesterday_errors}건 → 오늘 {today_errors}건 "
+                                 f"(+{today_errors - yesterday_errors}건)\n")
 
             body = f"""Cafe24 백오피스 일일 자동화 프로그램이 성공적으로 완료되었습니다.
 
@@ -104,6 +110,7 @@ class EmailNotifier:
 ⏰ 시간: {timestamp}
 {'='*50}
 
+{increase_text}
 📊 실행 결과:
 {summary_text}
 
@@ -123,7 +130,7 @@ class EmailNotifier:
 ---
 이 메시지는 자동으로 생성되었습니다."""
 
-            html = self._success_html(timestamp, summary_text, summary, probe_text)
+            html = self._success_html(timestamp, summary_text, summary, probe_text, error_increase)
             self._send_email(subject, body, html)
             logger.log("EMAIL", "SEND", "성공 알림 이메일 전송 완료")
             return True
@@ -181,60 +188,7 @@ class EmailNotifier:
             logger.log_error("EMAIL", "SEND", f"이메일 전송 실패: {e}")
             return False
 
-    def send_error_increase_notification(self, today_errors, yesterday_errors):
-        """에러 수 증가 알림 이메일 전송"""
-        try:
-            timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            increase = today_errors - yesterday_errors
-
-            subject = f"⚠️  Cafe24 에러 증가 경고 - {timestamp}"
-
-            body = f"""Cafe24 백오피스 에러 수가 전날보다 증가했습니다!
-
-{'='*50}
-⏰ 시간: {timestamp}
-{'='*50}
-
-📊 에러 현황:
-어제 에러: {yesterday_errors}건
-오늘 에러: {today_errors}건
-증가량: {increase}건 ⬆️
-
-{'='*50}
-
-⚠️  주의:
-월별 에러 수가 증가했으므로 시스템을 점검하세요.
-
-📂 로그 파일:
-~/cafe24_automation/output/logs.txt
-~/cafe24_automation/output/results.txt
-
-🔍 점검 항목:
-1. 시스템 에러 로그 확인
-2. API 연동 상태 확인
-3. 데이터베이스 연결 확인
-
----
-이 메시지는 자동으로 생성되었습니다."""
-
-            html = H.page(
-                "에러 수 증가 — 자동화 중단", "warn", timestamp,
-                [H.section("에러 현황", H.metric_tiles([
-                     ("어제 에러", f"{yesterday_errors}건", H.TEXT),
-                     ("오늘 에러", f"{today_errors}건", H.RED),
-                     ("증가량", f"+{increase}건", H.AMBER)])),
-                 H.section("점검 항목", H.ordered_rows([
-                     "시스템 에러 로그 확인", "API 연동 상태 확인", "데이터베이스 연결 확인"]))],
-                ["~/cafe24_automation/output/logs.txt", "~/cafe24_automation/output/results.txt"])
-            self._send_email(subject, body, html)
-            logger.log("EMAIL", "SEND", "에러 증가 알림 이메일 전송 완료")
-            return True
-
-        except Exception as e:
-            logger.log_error("EMAIL", "SEND", f"이메일 전송 실패: {e}")
-            return False
-
-    def _success_html(self, timestamp, summary_text, summary, probe_text):
+    def _success_html(self, timestamp, summary_text, summary, probe_text, error_increase=None):
         if summary:
             pairs = list(summary.items())
         else:
@@ -246,8 +200,14 @@ class EmailNotifier:
             ("이번달 에러", d.get("이번달 에러 건수", "-"), H.GREEN if d.get("이번달 에러 건수") == "0건" else H.AMBER),
             ("쇼핑몰", d.get("선택된 쇼핑몰 개수", "-"), H.TEXT),
         ]
-        sections = [
-            H.section("오늘 요약", H.metric_tiles(tiles)),
+        sections = [H.section("오늘 요약", H.metric_tiles(tiles))]
+        if error_increase:
+            yesterday_errors, today_errors = error_increase
+            sections.append(H.section("에러 증가", H.metric_tiles([
+                ("어제 에러", f"{yesterday_errors}건", H.TEXT),
+                ("오늘 에러", f"{today_errors}건", H.RED),
+                ("증가량", f"+{today_errors - yesterday_errors}건", H.AMBER)])))
+        sections += [
             H.section("실행 결과", H.kv_rows(pairs)),
             H.section("단계", H.steps_rows({n: "ok" for n in H.STEP_NAMES})),
         ]
